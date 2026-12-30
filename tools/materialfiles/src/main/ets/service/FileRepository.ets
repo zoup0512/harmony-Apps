@@ -130,20 +130,17 @@ export class FileRepository {
     for (let index = 0; index < uris.length; index++) {
       const displayName = `导入文件_${Date.now()}_${index + 1}`;
       const target = this.uniquePath(parent, displayName);
-      let source: fs.File | undefined = undefined;
-      let destination: fs.File | undefined = undefined;
+      const source: fs.File = await fs.open(uris[index], fs.OpenMode.READ_ONLY);
       try {
-        source = fs.openSync(uris[index], fs.OpenMode.READ_ONLY);
-        destination = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
-        fs.copyFileSync(source.fd, destination.fd);
-        imported++;
+        const destination: fs.File = await fs.open(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY);
+        try {
+          await fs.copyFile(source.fd, destination.fd);
+          imported++;
+        } finally {
+          await fs.close(destination);
+        }
       } finally {
-        if (source !== undefined) {
-          fs.closeSync(source.fd);
-        }
-        if (destination !== undefined) {
-          fs.closeSync(destination.fd);
-        }
+        await fs.close(source);
       }
     }
     return imported;

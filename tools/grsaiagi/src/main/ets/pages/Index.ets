@@ -37,6 +37,7 @@ struct Index {
   @State showSettings: boolean = false
   // 模式：false = 纯 Prompt（文生图），true = 原图 + Prompt（图生图）
   @State img2imgMode: boolean = false
+  @State loadingRefImage: boolean = false
   @State refImageUri: string = ''
   @State refImageBase64: string = ''
   @State prompt: string = ''
@@ -75,6 +76,10 @@ struct Index {
 
   // ———— 参考图选择 ————
   async pickRefImage(): Promise<void> {
+    if (this.loadingRefImage) {
+      return
+    }
+    this.loadingRefImage = true
     try {
       const photoPicker = new photoAccessHelper.PhotoViewPicker()
       const result = await photoPicker.select({
@@ -84,17 +89,25 @@ struct Index {
       if (result.photoUris.length === 0) {
         return
       }
-      const uri = result.photoUris[0]
-      const file = fs.openSync(uri, fs.OpenMode.READ_ONLY)
-      const stat = fs.statSync(file.fd)
-      const buffer = new ArrayBuffer(stat.size)
-      fs.readSync(file.fd, buffer)
-      fs.closeSync(file)
-      const helper = new util.Base64Helper()
-      this.refImageBase64 = helper.encodeToStringSync(new Uint8Array(buffer))
+      const uri: string = result.photoUris[0]
+      const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY)
+      let buffer: ArrayBuffer
+      try {
+        const stat: fs.Stat = await fs.stat(file.fd)
+        buffer = new ArrayBuffer(stat.size)
+        if (await fs.read(file.fd, buffer) !== stat.size) {
+          throw new Error('参考图读取不完整')
+        }
+      } finally {
+        await fs.close(file)
+      }
+      const helper: util.Base64Helper = new util.Base64Helper()
+      this.refImageBase64 = await helper.encodeToString(new Uint8Array(buffer))
       this.refImageUri = uri
     } catch (e) {
       this.toast(`选图失败：${(e as Error).message}`)
+    } finally {
+      this.loadingRefImage = false
     }
   }
 
@@ -391,6 +404,7 @@ struct Index {
       }
     }
     .cardStyle()
+    .enabled(!this.loadingRefImage)
   }
 
   // 提示词卡片 + 批量导入
@@ -533,7 +547,7 @@ struct Index {
         .fontColor('#1A1408')
         .backgroundColor(C_GOLD)
         .borderRadius(25)
-        .enabled(!this.generating)
+        .enabled(!this.generating && !(this.img2imgMode && this.loadingRefImage))
         .opacity(this.generating ? 0.5 : 1)
         .onClick(() => {
           this.onGenerate()
@@ -549,7 +563,7 @@ struct Index {
           .fontColor(C_GOLD)
           .backgroundColor(Color.Transparent)
           .border({ width: 1, color: C_GOLD_DIM, radius: 22 })
-          .enabled(!this.generating)
+          .enabled(!this.generating && !(this.img2imgMode && this.loadingRefImage))
           .opacity(this.generating ? 0.5 : 1)
           .onClick(() => {
             this.onBatchGenerate()

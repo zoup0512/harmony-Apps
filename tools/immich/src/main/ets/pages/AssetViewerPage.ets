@@ -484,9 +484,14 @@ struct VideoLoader {
     try {
       const cacheDir = (AppStorage.get('cacheDir') as string) ?? '';
       const path = `${cacheDir}/immich_${this.asset.id}.mp4`;
-      const file = fileIo.openSync(path, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      fileIo.writeSync(file.fd, buf);
-      fileIo.closeSync(file);
+      const file: fileIo.File = await fileIo.open(path, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      try {
+        if (await fileIo.write(file.fd, buf) !== buf.byteLength) {
+          throw new Error('视频写入不完整');
+        }
+      } finally {
+        await fileIo.close(file);
+      }
       this.videoUrl = `file://${path}`;
     } catch (e) {
       // 退化：直接用 URL
